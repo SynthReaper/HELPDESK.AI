@@ -32,28 +32,27 @@ const KBSuggestionPanel = ({
     const baseId = useId();
     const normalizedIssue = (issueText || '').trim().slice(0, 500);
 
+    const [prevNormalizedIssue, setPrevNormalizedIssue] = useState(normalizedIssue);
     const [expandedState, setExpandedState] = useState({ suggestionsRef: null, id: undefined });
-    const [dismissedQuery, setDismissedQuery] = useState(null);
+    const [dismissed, setDismissed] = useState(false);
     const [deflectingId, setDeflectingId] = useState(null);
-    const [deflectErrorState, setDeflectErrorState] = useState({ query: '', message: '' });
-    const [dismissedArticlesState, setDismissedArticlesState] = useState({ query: '', ids: [] });
+    const [deflectError, setDeflectError] = useState('');
+    const [dismissedArticleIds, setDismissedArticleIds] = useState([]);
     const viewedIdsRef = useRef(new Set());
     const headerRefs = useRef([]);
+
+    if (normalizedIssue !== prevNormalizedIssue) {
+        setPrevNormalizedIssue(normalizedIssue);
+        setDismissed(false);
+        setDeflectError('');
+        setDismissedArticleIds([]);
+    }
 
     const { suggestions, matchedQuery, isLoading, clearSuggestions } = useDebouncedKBSearch(issueText, {
         debounceMs: KB_DEBOUNCE_MS,
         minChars: KB_MIN_QUERY_CHARS,
         limit: 3,
     });
-
-    const dismissed =
-        normalizedIssue.length >= KB_MIN_QUERY_CHARS && dismissedQuery === normalizedIssue;
-    const deflectError =
-        deflectErrorState.query === normalizedIssue ? deflectErrorState.message : '';
-    const dismissedArticleIds = useMemo(
-        () => (dismissedArticlesState.query === normalizedIssue ? dismissedArticlesState.ids : []),
-        [dismissedArticlesState, normalizedIssue]
-    );
 
     const visibleSuggestions = useMemo(
         () => suggestions.filter((s) => !dismissedArticleIds.includes(String(s.id))),
@@ -96,7 +95,7 @@ const KBSuggestionPanel = ({
         }
         const queryAtClick = issueText;
         const feedbackQuery = matchedQuery || normalizedIssue;
-        setDeflectErrorState({ query: normalizedIssue, message: '' });
+        setDeflectError('');
         setDeflectingId(article.id);
         onDeflectingChange?.(true);
         try {
@@ -106,11 +105,9 @@ const KBSuggestionPanel = ({
                 feedback: 'deflected',
             });
             if (!result?.success || result?.feedback_recorded === false) {
-                setDeflectErrorState({
-                    query: normalizedIssue,
-                    message:
-                        'Could not record self-service resolution. Please try again or submit your ticket.',
-                });
+                setDeflectError(
+                    'Could not record self-service resolution. Please try again or submit your ticket.'
+                );
                 return;
             }
             const didReset = onDeflect?.(article, queryAtClick);
@@ -128,13 +125,7 @@ const KBSuggestionPanel = ({
         if (isQueryStale) {
             return;
         }
-        setDismissedArticlesState((prev) => ({
-            query: normalizedIssue,
-            ids:
-                prev.query === normalizedIssue
-                    ? [...prev.ids, String(article.id)]
-                    : [String(article.id)],
-        }));
+        setDismissedArticleIds((prev) => [...prev, String(article.id)]);
         await api.logSelfServiceResolution({
             articleId: article.id,
             queryText: matchedQuery || normalizedIssue,
@@ -143,7 +134,7 @@ const KBSuggestionPanel = ({
     };
 
     const handleDismissPanel = () => {
-        setDismissedQuery(normalizedIssue);
+        setDismissed(true);
         onDismiss?.();
         inputRef?.current?.focus();
     };

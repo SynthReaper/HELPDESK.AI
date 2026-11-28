@@ -12,6 +12,18 @@ vi.mock('../services/api', () => ({
     },
 }));
 
+vi.mock('framer-motion', () => ({
+    AnimatePresence: ({ children }) => <>{children}</>,
+    motion: {
+        section: ({ children, initial: _i, animate: _a, exit: _e, transition: _t, ...props }) => (
+            <section {...props}>{children}</section>
+        ),
+        div: ({ children, initial: _i, animate: _a, exit: _e, transition: _t, ...props }) => (
+            <div {...props}>{children}</div>
+        ),
+    },
+}));
+
 const MOCK_ARTICLES = [
     {
         id: 'kb-008',
@@ -239,5 +251,36 @@ describe('KBSuggestionPanel (Issue #4189)', () => {
         });
 
         expect(api.logSelfServiceResolution).toHaveBeenCalledTimes(1);
+    });
+
+    it('reopens panel after dismiss when query changes A -> B -> A', async () => {
+        renderPanel({ issueText: 'forgot password', onDeflect: vi.fn() });
+
+        await act(async () => {
+            vi.advanceTimersByTime(300);
+        });
+
+        const dismissBtn = container.querySelector('button[aria-label="Dismiss suggested solutions"]');
+        expect(dismissBtn).toBeTruthy();
+
+        await act(async () => {
+            dismissBtn.click();
+            vi.advanceTimersByTime(250);
+        });
+        expect(container.querySelector('[role="region"][aria-label="Suggested self-service solutions"]')).toBeNull();
+
+        // Edit to B
+        renderPanel({ issueText: 'printer offline now', onDeflect: vi.fn() });
+        await act(async () => {
+            vi.advanceTimersByTime(300);
+        });
+        expect(container.querySelector('[role="region"][aria-label="Suggested self-service solutions"]')).toBeTruthy();
+
+        // Return to A — should still be open, not stuck dismissed
+        renderPanel({ issueText: 'forgot password', onDeflect: vi.fn() });
+        await act(async () => {
+            vi.advanceTimersByTime(50);
+        });
+        expect(container.querySelector('[role="region"][aria-label="Suggested self-service solutions"]')).toBeTruthy();
     });
 });
