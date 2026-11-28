@@ -171,4 +171,24 @@ describe('KBSuggestionPanel (Issue #4189)', () => {
         expect(onDeflect).not.toHaveBeenCalled();
         expect(container.textContent).toContain('Could not record self-service resolution');
     });
+
+    it('keeps current suggestions when parent preserves an edited draft (onDeflect returns false)', async () => {
+        const onDeflect = vi.fn().mockReturnValue(false);
+        renderPanel({ issueText: 'forgot password', onDeflect });
+
+        await act(async () => {
+            vi.advanceTimersByTime(300);
+        });
+
+        const solveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent.includes('This solved my issue')
+        );
+
+        await act(async () => {
+            solveBtn.click();
+        });
+
+        expect(onDeflect).toHaveBeenCalledWith(MOCK_ARTICLES[0], 'forgot password');
+        expect(container.textContent).toContain('Password Reset Self-Service Guide');
+    });
 });

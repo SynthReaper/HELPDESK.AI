@@ -100,9 +100,11 @@ const KBSuggestionPanel = ({
                 setDeflectError('Could not record self-service resolution. Please try again or submit your ticket.');
                 return;
             }
-            clearSuggestions();
-            setExpandedId(null);
-            onDeflect?.(article, queryAtClick);
+            const didReset = onDeflect?.(article, queryAtClick);
+            if (didReset !== false) {
+                clearSuggestions();
+                setExpandedId(null);
+            }
         } finally {
             setDeflectingId(null);
             onDeflectingChange?.(false);

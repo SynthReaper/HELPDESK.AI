@@ -178,7 +178,7 @@ def test_supabase_articles_filters_to_null_company_when_unassigned():
     mock_qb.is_.return_value = mock_qb
     mock_qb.or_.return_value = mock_qb
     mock_qb.order.return_value = mock_qb
-    mock_qb.limit.return_value = mock_qb
+    mock_qb.range.return_value = mock_qb
     mock_qb.execute.return_value = MagicMock(data=[])
 
     svc = KnowledgeBaseService(supabase_client=mock_sb)

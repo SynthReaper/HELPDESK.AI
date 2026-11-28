@@ -176,13 +176,22 @@ class KnowledgeBaseService:
         else:
             qb = qb.is_("company_id", "null")
 
-        query_tokens = sorted(_TOKEN_RE.findall(query.lower()), key=len, reverse=True)
-        if query_tokens:
-            top_token = query_tokens[0]
-            qb = qb.or_(f"title.ilike.%{top_token}%,content.ilike.%{top_token}%")
+        # Paginate published tenant-eligible articles so matches beyond row 100
+        # (including tag-only matches) are all evaluated.
+        articles: List[Dict[str, Any]] = []
+        page_size = 200
+        max_rows = 1000
+        for offset in range(0, max_rows, page_size):
+            page_result = (
+                qb.order("views", desc=True)
+                .range(offset, offset + page_size - 1)
+                .execute()
+            )
+            page_data = page_result.data or []
+            articles.extend(page_data)
+            if len(page_data) < page_size:
+                break
 
-        articles_result = qb.order("views", desc=True).limit(250).execute()
-        articles = articles_result.data or []
         scored: List[Dict[str, Any]] = []
 
         for article in articles:

@@ -42,6 +42,7 @@ const CreateTicket = () => {
     issueRef.current = issue;
     const voiceSessionRef = useRef(0);
     const submitIdRef = useRef(0);
+    const ocrJobIdRef = useRef(0);
     const navigate = useNavigate();
     const MAX_CHARS = 1000;
     const supportsSpeech = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
@@ -91,15 +92,20 @@ const CreateTicket = () => {
     }, [imagePreview]);
 
     const processOCR = async (imageFile) => {
+        const jobId = ++ocrJobIdRef.current;
         setIsOcrLoading(true);
         try {
             const { data: { text } } = await Tesseract.recognize(imageFile, 'eng');
+            if (ocrJobIdRef.current !== jobId) return;
             setExtractedOCR(text.trim());
         } catch (err) {
+            if (ocrJobIdRef.current !== jobId) return;
             console.error("OCR Failed:", err);
             // Non-fatal, just log it. Backend will still try if this fails.
         } finally {
-            setIsOcrLoading(false);
+            if (ocrJobIdRef.current === jobId) {
+                setIsOcrLoading(false);
+            }
         }
     };
 
@@ -309,6 +315,8 @@ const CreateTicket = () => {
     };
 
     const removeFile = () => {
+        ocrJobIdRef.current += 1;
+        setIsOcrLoading(false);
         setFile(null);
         setExtractedOCR('');
         if (imagePreview) URL.revokeObjectURL(imagePreview);
@@ -322,13 +330,13 @@ const CreateTicket = () => {
         setIsTranslating(false);
         stopListening({ discardPending: true });
         if (typeof queryAtClick === 'string' && issueRef.current !== queryAtClick) {
-            setDeflectedArticle(article);
-            return;
+            return false;
         }
         setIssue('');
         setError('');
         removeFile();
         setDeflectedArticle(article);
+        return true;
     };
 
     const handleDragOver = (e) => {
