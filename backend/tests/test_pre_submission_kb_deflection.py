@@ -243,3 +243,28 @@ async def test_feedback_rejects_cross_tenant_or_unpublished_article_uuid():
     assert response.json()["feedback_recorded"] is False
     mock_qb.insert.assert_not_called()
     mock_sb.rpc.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_feedback_rejects_unknown_non_uuid_article_id():
+    app = _build_test_app(mock_user={"id": "u-1", "company_id": "c-1", "role": "user"})
+    mock_sb = MagicMock()
+    mock_table = MagicMock()
+    mock_sb.table.return_value = mock_table
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        with patch("backend.routers.knowledge_base.supabase", mock_sb):
+            response = await client.post(
+                "/api/knowledge-base/articles/feedback",
+                json={
+                    "ticket_id": None,
+                    "article_id": "unknown-nonexistent-id",
+                    "feedback": "deflected",
+                },
+            )
+
+    assert response.status_code == 200
+    assert response.json()["feedback_recorded"] is False
+    mock_table.insert.assert_not_called()

@@ -306,6 +306,23 @@ class KnowledgeBaseService:
 
         return "Relevant to ticket content"
 
+    def _is_known_local_article(self, article_id: str) -> bool:
+        """Return True if article_id exists in local KB or resolved-ticket datasets."""
+        if article_id in self._load_full_local_articles():
+            return True
+        import json
+        import os
+
+        resolved_path = kb_matcher_service.resolved_tickets_file
+        if resolved_path and os.path.exists(resolved_path):
+            try:
+                with open(resolved_path, "r", encoding="utf-8") as f:
+                    tickets = json.load(f)
+                return any(str(t.get("ticket_id")) == article_id for t in tickets)
+            except Exception:
+                return False
+        return False
+
     def log_suggestion_interaction(
         self,
         ticket_id: Optional[str],
@@ -340,8 +357,10 @@ class KnowledgeBaseService:
                     ):
                         return False
                     article_visible_in_db = True
-                elif article_id_str not in self._load_full_local_articles():
+                elif not self._is_known_local_article(article_id_str):
                     return False
+            elif not self._is_known_local_article(article_id_str):
+                return False
 
             log_data: Dict[str, Any] = {
                 "ticket_id": ticket_id,
