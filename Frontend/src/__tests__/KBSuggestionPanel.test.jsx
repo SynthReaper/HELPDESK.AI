@@ -149,15 +149,16 @@ describe('KBSuggestionPanel (Issue #4189)', () => {
     });
 
     it('does not reset form when feedback_recorded is false', async () => {
-        api.logSelfServiceResolution.mockResolvedValueOnce({
-            success: true,
-            feedback_recorded: false,
-        });
         const onDeflect = vi.fn();
         renderPanel({ issueText: 'forgot password', onDeflect });
 
         await act(async () => {
             vi.advanceTimersByTime(300);
+        });
+
+        api.logSelfServiceResolution.mockResolvedValueOnce({
+            success: true,
+            feedback_recorded: false,
         });
 
         const solveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -212,5 +213,31 @@ describe('KBSuggestionPanel (Issue #4189)', () => {
 
         expect(solveBtn.disabled).toBe(true);
         expect(notHelpfulBtn.disabled).toBe(true);
+    });
+
+    it('records a single viewed interaction when first article auto-expands', async () => {
+        renderPanel({ issueText: 'forgot password', onDeflect: vi.fn() });
+
+        await act(async () => {
+            vi.advanceTimersByTime(300);
+        });
+
+        expect(api.logSelfServiceResolution).toHaveBeenCalledTimes(1);
+        expect(api.logSelfServiceResolution).toHaveBeenCalledWith({
+            articleId: 'kb-008',
+            queryText: 'forgot password',
+            feedback: 'viewed',
+        });
+
+        // Collapse and reopen first card should not duplicate viewed feedback
+        const firstHeader = container.querySelector('button[aria-expanded]');
+        await act(async () => {
+            firstHeader.click();
+        });
+        await act(async () => {
+            firstHeader.click();
+        });
+
+        expect(api.logSelfServiceResolution).toHaveBeenCalledTimes(1);
     });
 });

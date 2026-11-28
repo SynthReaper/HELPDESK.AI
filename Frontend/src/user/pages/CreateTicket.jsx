@@ -326,13 +326,13 @@ const CreateTicket = () => {
     };
 
     const handleDeflect = (article, queryAtClick) => {
+        if (typeof queryAtClick === 'string' && issueRef.current !== queryAtClick) {
+            return false;
+        }
         submitIdRef.current += 1;
         setIsLoading(false);
         setIsTranslating(false);
         stopListening({ discardPending: true });
-        if (typeof queryAtClick === 'string' && issueRef.current !== queryAtClick) {
-            return false;
-        }
         setIssue('');
         setError('');
         removeFile();

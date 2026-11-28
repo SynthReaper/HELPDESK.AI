@@ -320,9 +320,32 @@ class KnowledgeBaseService:
             return False
 
         try:
+            article_id_str = str(article_id)
+            article_visible_in_db = False
+
+            if _is_valid_uuid(article_id_str):
+                article_res = (
+                    self.supabase.table("knowledge_base_articles")
+                    .select("id, company_id, status")
+                    .eq("id", article_id_str)
+                    .limit(1)
+                    .execute()
+                )
+                article_rows = article_res.data or []
+                if article_rows:
+                    article_row = article_rows[0]
+                    article_company = article_row.get("company_id")
+                    if article_row.get("status") != "published" or (
+                        article_company is not None and article_company != company_id
+                    ):
+                        return False
+                    article_visible_in_db = True
+                elif article_id_str not in self._load_full_local_articles():
+                    return False
+
             log_data: Dict[str, Any] = {
                 "ticket_id": ticket_id,
-                "article_id": str(article_id),
+                "article_id": article_id_str,
                 "interaction_type": interaction_type,
                 "company_id": company_id,
                 "is_pre_submission": ticket_id is None,
@@ -334,9 +357,9 @@ class KnowledgeBaseService:
 
             self.supabase.table("kb_suggestion_interactions").insert(log_data).execute()
 
-            if interaction_type == "viewed" and _is_valid_uuid(article_id):
+            if interaction_type == "viewed" and article_visible_in_db:
                 self.supabase.rpc(
-                    "increment_kb_article_views", {"article_uuid": article_id}
+                    "increment_kb_article_views", {"article_uuid": article_id_str}
                 ).execute()
 
             return True

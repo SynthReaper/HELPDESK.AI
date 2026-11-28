@@ -62,26 +62,35 @@ const KBSuggestionPanel = ({
         }
     }, [issueText]);
 
+    const recordArticleView = (article, queryForView) => {
+        if (!article?.id || viewedIdsRef.current.has(String(article.id))) {
+            return;
+        }
+        viewedIdsRef.current.add(String(article.id));
+        api.logSelfServiceResolution({
+            articleId: article.id,
+            queryText: queryForView,
+            feedback: 'viewed',
+        });
+    };
+
     // Auto-expand the top result only when a new suggestions list arrives
     useEffect(() => {
         if (suggestions.length > 0) {
-            setExpandedId(suggestions[0].id);
+            const firstArticle = suggestions[0];
+            setExpandedId(firstArticle.id);
+            recordArticleView(firstArticle, matchedQuery || normalizedIssue);
         } else {
             setExpandedId(null);
         }
-    }, [suggestions]);
+    }, [suggestions]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleToggleCard = (article) => {
         const nextId = expandedId === article.id ? null : article.id;
         setExpandedId(nextId);
 
-        if (nextId && !viewedIdsRef.current.has(String(article.id))) {
-            viewedIdsRef.current.add(String(article.id));
-            api.logSelfServiceResolution({
-                articleId: article.id,
-                queryText: issueText,
-                feedback: 'viewed',
-            });
+        if (nextId) {
+            recordArticleView(article, matchedQuery || normalizedIssue);
         }
     };
 

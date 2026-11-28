@@ -209,3 +209,37 @@ async def test_category_articles_enforces_tenant_filter():
 
     assert response.status_code == 200
     mock_qb.or_.assert_called_once_with("company_id.eq.c-1,company_id.is.null")
+
+
+@pytest.mark.asyncio
+async def test_feedback_rejects_cross_tenant_or_unpublished_article_uuid():
+    app = _build_test_app(mock_user={"id": "u-1", "company_id": "c-1", "role": "user"})
+    other_article_id = "22222222-2222-2222-2222-222222222222"
+
+    mock_sb = MagicMock()
+    mock_qb = MagicMock()
+    mock_sb.table.return_value = mock_qb
+    mock_qb.select.return_value = mock_qb
+    mock_qb.eq.return_value = mock_qb
+    mock_qb.limit.return_value = mock_qb
+    mock_qb.execute.return_value = MagicMock(
+        data=[{"id": other_article_id, "company_id": "c-other", "status": "published"}]
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        with patch("backend.routers.knowledge_base.supabase", mock_sb):
+            response = await client.post(
+                "/api/knowledge-base/articles/feedback",
+                json={
+                    "ticket_id": None,
+                    "article_id": other_article_id,
+                    "feedback": "viewed",
+                },
+            )
+
+    assert response.status_code == 200
+    assert response.json()["feedback_recorded"] is False
+    mock_qb.insert.assert_not_called()
+    mock_sb.rpc.assert_not_called()
