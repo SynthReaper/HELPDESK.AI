@@ -185,3 +185,27 @@ def test_supabase_articles_filters_to_null_company_when_unassigned():
     svc._query_supabase_articles("forgot password", limit=3, company_id=None)
 
     mock_qb.is_.assert_called_once_with("company_id", "null")
+
+
+@pytest.mark.asyncio
+async def test_category_articles_enforces_tenant_filter():
+    app = _build_test_app(mock_user={"id": "u-1", "company_id": "c-1", "role": "user"})
+
+    mock_sb = MagicMock()
+    mock_qb = MagicMock()
+    mock_sb.table.return_value = mock_qb
+    mock_qb.select.return_value = mock_qb
+    mock_qb.eq.return_value = mock_qb
+    mock_qb.or_.return_value = mock_qb
+    mock_qb.order.return_value = mock_qb
+    mock_qb.limit.return_value = mock_qb
+    mock_qb.execute.return_value = MagicMock(data=[])
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        with patch("backend.routers.knowledge_base.supabase", mock_sb):
+            response = await client.get("/api/knowledge-base/categories/Account")
+
+    assert response.status_code == 200
+    mock_qb.or_.assert_called_once_with("company_id.eq.c-1,company_id.is.null")

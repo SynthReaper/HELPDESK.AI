@@ -10,6 +10,7 @@ import time
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from backend.auth.tenant_middleware import security_manager
@@ -50,7 +51,8 @@ async def suggest_articles_pre_submission(
     try:
         company_id = user.get("company_id")
         kb_service = create_kb_service(supabase)
-        suggestions = kb_service.suggest_articles_for_query(
+        suggestions = await run_in_threadpool(
+            kb_service.suggest_articles_for_query,
             query=q,
             limit=limit,
             company_id=company_id,
@@ -98,8 +100,8 @@ async def suggest_articles(
         if not supabase:
             raise HTTPException(status_code=503, detail="Database not available")
 
-        ticket_result = (
-            supabase.table("tickets").select("*").eq("id", ticket_id).single().execute()
+        ticket_result = await run_in_threadpool(
+            lambda: supabase.table("tickets").select("*").eq("id", ticket_id).single().execute()
         )
         ticket = ticket_result.data
 
@@ -107,7 +109,7 @@ async def suggest_articles(
             raise HTTPException(status_code=404, detail="Ticket not found")
 
         kb_service = create_kb_service(supabase)
-        suggestions = kb_service.suggest_articles(ticket, limit)
+        suggestions = await run_in_threadpool(kb_service.suggest_articles, ticket, limit)
 
         return {
             "ticket_id": ticket_id,
@@ -144,7 +146,8 @@ async def submit_kb_feedback(
         user_id = user.get("id")
 
         kb_service = create_kb_service(supabase)
-        recorded = kb_service.log_suggestion_interaction(
+        recorded = await run_in_threadpool(
+            kb_service.log_suggestion_interaction,
             ticket_id=request.ticket_id,
             article_id=request.article_id,
             interaction_type=request.feedback,
@@ -177,8 +180,14 @@ async def get_category_articles(
 ):
     """Get popular articles for a category."""
     try:
+        company_id = user.get("company_id")
         kb_service = create_kb_service(supabase)
-        articles = kb_service.get_suggested_articles_for_category(category, limit)
+        articles = await run_in_threadpool(
+            kb_service.get_suggested_articles_for_category,
+            category=category,
+            limit=limit,
+            company_id=company_id,
+        )
 
         return {
             "category": category,

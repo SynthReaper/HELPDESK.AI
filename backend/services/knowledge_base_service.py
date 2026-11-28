@@ -348,21 +348,25 @@ class KnowledgeBaseService:
         self,
         category: str,
         limit: int = 10,
+        company_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Get popular KB articles for a category."""
+        """Get popular KB articles for a category, scoped to the caller's tenant."""
         if not self.supabase:
             return []
 
         try:
-            result = (
+            qb = (
                 self.supabase.table("knowledge_base_articles")
                 .select("id, title, category, tags, views")
                 .eq("category", category)
                 .eq("status", "published")
-                .order("views", desc=True)
-                .limit(limit)
-                .execute()
             )
+            if company_id:
+                qb = qb.or_(f"company_id.eq.{company_id},company_id.is.null")
+            else:
+                qb = qb.is_("company_id", "null")
+
+            result = qb.order("views", desc=True).limit(limit).execute()
             return result.data or []
         except Exception as e:
             logger.error(f"Error getting articles for category: {e}")

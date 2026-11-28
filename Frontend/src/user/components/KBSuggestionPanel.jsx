@@ -38,11 +38,14 @@ const KBSuggestionPanel = ({
     const viewedIdsRef = useRef(new Set());
     const headerRefs = useRef([]);
 
-    const { suggestions, isLoading, clearSuggestions } = useDebouncedKBSearch(issueText, {
+    const { suggestions, matchedQuery, isLoading, clearSuggestions } = useDebouncedKBSearch(issueText, {
         debounceMs: KB_DEBOUNCE_MS,
         minChars: KB_MIN_QUERY_CHARS,
         limit: 3,
     });
+
+    const normalizedIssue = (issueText || '').trim().slice(0, 500);
+    const isQueryStale = Boolean(matchedQuery && normalizedIssue !== matchedQuery);
 
     const visibleSuggestions = suggestions.filter(
         (s) => !dismissedArticleIds.includes(String(s.id))
@@ -83,17 +86,18 @@ const KBSuggestionPanel = ({
     };
 
     const handleThisSolvedIt = async (article) => {
-        if (isSubmitting || deflectingId !== null) {
+        if (isSubmitting || deflectingId !== null || isQueryStale) {
             return;
         }
         const queryAtClick = issueText;
+        const feedbackQuery = matchedQuery || normalizedIssue;
         setDeflectError('');
         setDeflectingId(article.id);
         onDeflectingChange?.(true);
         try {
             const result = await api.logSelfServiceResolution({
                 articleId: article.id,
-                queryText: queryAtClick,
+                queryText: feedbackQuery,
                 feedback: 'deflected',
             });
             if (!result?.success || result?.feedback_recorded === false) {
@@ -112,10 +116,13 @@ const KBSuggestionPanel = ({
     };
 
     const handleNotHelpful = async (article) => {
+        if (isQueryStale) {
+            return;
+        }
         setDismissedArticleIds((prev) => [...prev, String(article.id)]);
         await api.logSelfServiceResolution({
             articleId: article.id,
-            queryText: issueText,
+            queryText: matchedQuery || normalizedIssue,
             feedback: 'not_helpful',
         });
     };
@@ -299,7 +306,7 @@ const KBSuggestionPanel = ({
                                                                 <Button
                                                                     type="button"
                                                                     size="sm"
-                                                                    disabled={isSubmitting || deflectingId !== null}
+                                                                    disabled={isSubmitting || deflectingId !== null || isQueryStale}
                                                                     onClick={() => handleThisSolvedIt(article)}
                                                                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl px-3 py-2 flex items-center gap-1.5 border-none shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
                                                                 >
@@ -313,8 +320,9 @@ const KBSuggestionPanel = ({
 
                                                                 <button
                                                                     type="button"
+                                                                    disabled={isQueryStale}
                                                                     onClick={() => handleNotHelpful(article)}
-                                                                    className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700 px-2 py-1.5 rounded-lg hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                                    className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700 px-2 py-1.5 rounded-lg hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
                                                                 >
                                                                     <ThumbsDown className="w-3.5 h-3.5" />
                                                                     Not helpful

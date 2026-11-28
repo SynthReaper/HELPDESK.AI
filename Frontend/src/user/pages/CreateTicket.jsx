@@ -220,6 +220,7 @@ const CreateTicket = () => {
 
             setIsListening(true);
         } catch (err) {
+            if (voiceSessionRef.current !== sessionId) return;
             console.error("Microphone access denied:", err);
             setError("Could not access microphone. Please grant permission in browser settings.");
         }

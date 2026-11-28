@@ -17,6 +17,7 @@ export function useDebouncedKBSearch(
     { debounceMs = KB_DEBOUNCE_MS, minChars = KB_MIN_QUERY_CHARS, limit = 3 } = {}
 ) {
     const [suggestions, setSuggestions] = useState([]);
+    const [matchedQuery, setMatchedQuery] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
 
@@ -31,6 +32,7 @@ export function useDebouncedKBSearch(
         }
         requestIdRef.current += 1;
         setSuggestions([]);
+        setMatchedQuery('');
         setIsLoading(false);
         setError(null);
     }, []);
@@ -46,6 +48,7 @@ export function useDebouncedKBSearch(
         const cacheKey = `${trimmed.toLowerCase()}::${limit}`;
         if (cacheRef.current.has(cacheKey)) {
             setSuggestions(cacheRef.current.get(cacheKey));
+            setMatchedQuery(trimmed);
             setIsLoading(false);
             setError(null);
             return undefined;
@@ -72,7 +75,9 @@ export function useDebouncedKBSearch(
                     const nextSuggestions = result.suggestions || [];
                     if (!result.error) {
                         cacheRef.current.set(cacheKey, nextSuggestions);
+                        setMatchedQuery(trimmed);
                     } else {
+                        setMatchedQuery('');
                         setError('Unable to load knowledge base suggestions.');
                     }
                     setSuggestions(nextSuggestions);
@@ -83,6 +88,7 @@ export function useDebouncedKBSearch(
                 }
                 if (currentRequestId === requestIdRef.current) {
                     setError('Unable to load knowledge base suggestions.');
+                    setMatchedQuery('');
                     setSuggestions([]);
                 }
             } finally {
@@ -102,6 +108,7 @@ export function useDebouncedKBSearch(
 
     return {
         suggestions,
+        matchedQuery,
         isLoading,
         error,
         clearSuggestions,

@@ -191,4 +191,26 @@ describe('KBSuggestionPanel (Issue #4189)', () => {
         expect(onDeflect).toHaveBeenCalledWith(MOCK_ARTICLES[0], 'forgot password');
         expect(container.textContent).toContain('Password Reset Self-Service Guide');
     });
+
+    it('disables solved and not-helpful actions while edited query differs from matchedQuery', async () => {
+        const onDeflect = vi.fn();
+        renderPanel({ issueText: 'forgot password', onDeflect });
+
+        await act(async () => {
+            vi.advanceTimersByTime(300);
+        });
+
+        // User edits description to a new query before the next debounced response finishes
+        renderPanel({ issueText: 'printer offline on third floor', onDeflect });
+
+        const solveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent.includes('This solved my issue')
+        );
+        const notHelpfulBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent.includes('Not helpful')
+        );
+
+        expect(solveBtn.disabled).toBe(true);
+        expect(notHelpfulBtn.disabled).toBe(true);
+    });
 });

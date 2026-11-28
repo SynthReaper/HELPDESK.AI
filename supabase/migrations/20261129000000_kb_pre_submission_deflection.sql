@@ -74,7 +74,17 @@ AS $$
 BEGIN
     UPDATE public.knowledge_base_articles
     SET views = COALESCE(views, 0) + 1
-    WHERE id = article_uuid;
+    WHERE id = article_uuid
+      AND status = 'published'
+      AND (
+          current_setting('role', true) = 'service_role'
+          OR company_id IS NULL
+          OR company_id IN (
+              SELECT p.company_id
+              FROM public.profiles p
+              WHERE p.id = (SELECT auth.uid())
+          )
+      );
 END;
 $$;
 
