@@ -39,10 +39,19 @@ const CreateTicket = () => {
     const fileInputRef = useRef(null);
     const textareaRef = useRef(null);
     const issueRef = useRef('');
-    issueRef.current = issue;
+    const draftRevisionRef = useRef(0);
+    const pendingDeflectRevisionRef = useRef(null);
     const voiceSessionRef = useRef(0);
     const submitIdRef = useRef(0);
     const ocrJobIdRef = useRef(0);
+
+    useEffect(() => {
+        issueRef.current = issue;
+    }, [issue]);
+
+    useEffect(() => {
+        draftRevisionRef.current += 1;
+    }, [issue, file]);
     const navigate = useNavigate();
     const MAX_CHARS = 1000;
     const supportsSpeech = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
@@ -325,8 +334,20 @@ const CreateTicket = () => {
         if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
+    const handleDeflectingChange = (pending) => {
+        setIsDeflecting(pending);
+        if (pending) {
+            pendingDeflectRevisionRef.current = draftRevisionRef.current;
+        }
+    };
+
     const handleDeflect = (article, queryAtClick) => {
-        if (typeof queryAtClick === 'string' && issueRef.current !== queryAtClick) {
+        const expectedRevision = pendingDeflectRevisionRef.current;
+        pendingDeflectRevisionRef.current = null;
+        if (
+            (expectedRevision !== null && draftRevisionRef.current !== expectedRevision) ||
+            (typeof queryAtClick === 'string' && issueRef.current !== queryAtClick)
+        ) {
             return false;
         }
         submitIdRef.current += 1;
@@ -740,7 +761,7 @@ const CreateTicket = () => {
                             onDeflect={handleDeflect}
                             inputRef={textareaRef}
                             isSubmitting={isLoading || isTranslating}
-                            onDeflectingChange={setIsDeflecting}
+                            onDeflectingChange={handleDeflectingChange}
                         />
                     </div>
 

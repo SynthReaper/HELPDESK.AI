@@ -10,7 +10,7 @@ export const KB_MIN_QUERY_CHARS = 8;
  * - Debounces input by 300ms
  * - Cancels stale in-flight requests via AbortController
  * - Guards against out-of-order responses with a monotonic request ID
- * - Caches normalized queries in memory for instant backspace/re-type
+ * - Caches normalized successful queries in memory
  */
 export function useDebouncedKBSearch(
     query,
@@ -37,24 +37,33 @@ export function useDebouncedKBSearch(
         setError(null);
     }, []);
 
-    useEffect(() => {
-        const trimmed = (query || '').trim().slice(0, 500);
+    const trimmed = (query || '').trim().slice(0, 500);
+    const isTooShort = trimmed.length < minChars;
 
-        if (trimmed.length < minChars) {
-            clearSuggestions();
+    useEffect(() => {
+        if (isTooShort) {
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort();
+                abortControllerRef.current = null;
+            }
+            requestIdRef.current += 1;
             return undefined;
         }
 
         const cacheKey = `${trimmed.toLowerCase()}::${limit}`;
-        if (cacheRef.current.has(cacheKey)) {
-            setSuggestions(cacheRef.current.get(cacheKey));
-            setMatchedQuery(trimmed);
-            setIsLoading(false);
-            setError(null);
-            return undefined;
-        }
+        const hasCached = cacheRef.current.has(cacheKey);
+        const delayMs = hasCached ? 0 : debounceMs;
 
         const timerId = setTimeout(async () => {
+            if (hasCached) {
+                requestIdRef.current += 1;
+                setSuggestions(cacheRef.current.get(cacheKey));
+                setMatchedQuery(trimmed);
+                setIsLoading(false);
+                setError(null);
+                return;
+            }
+
             if (abortControllerRef.current) {
                 abortControllerRef.current.abort();
             }
@@ -96,7 +105,7 @@ export function useDebouncedKBSearch(
                     setIsLoading(false);
                 }
             }
-        }, debounceMs);
+        }, delayMs);
 
         return () => {
             clearTimeout(timerId);
@@ -104,13 +113,13 @@ export function useDebouncedKBSearch(
                 abortControllerRef.current.abort();
             }
         };
-    }, [query, debounceMs, minChars, limit, clearSuggestions]);
+    }, [trimmed, isTooShort, debounceMs, limit]);
 
     return {
-        suggestions,
-        matchedQuery,
-        isLoading,
-        error,
+        suggestions: isTooShort ? [] : suggestions,
+        matchedQuery: isTooShort ? '' : matchedQuery,
+        isLoading: isTooShort ? false : isLoading,
+        error: isTooShort ? null : error,
         clearSuggestions,
     };
 }

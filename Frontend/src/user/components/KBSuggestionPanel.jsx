@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     BookOpen,
@@ -30,11 +30,13 @@ const KBSuggestionPanel = ({
     onDeflectingChange,
 }) => {
     const baseId = useId();
-    const [expandedId, setExpandedId] = useState(null);
-    const [dismissed, setDismissed] = useState(false);
+    const normalizedIssue = (issueText || '').trim().slice(0, 500);
+
+    const [expandedState, setExpandedState] = useState({ suggestionsRef: null, id: undefined });
+    const [dismissedQuery, setDismissedQuery] = useState(null);
     const [deflectingId, setDeflectingId] = useState(null);
-    const [deflectError, setDeflectError] = useState('');
-    const [dismissedArticleIds, setDismissedArticleIds] = useState([]);
+    const [deflectErrorState, setDeflectErrorState] = useState({ query: '', message: '' });
+    const [dismissedArticlesState, setDismissedArticlesState] = useState({ query: '', ids: [] });
     const viewedIdsRef = useRef(new Set());
     const headerRefs = useRef([]);
 
@@ -44,54 +46,48 @@ const KBSuggestionPanel = ({
         limit: 3,
     });
 
-    const normalizedIssue = (issueText || '').trim().slice(0, 500);
-    const isQueryStale = Boolean(matchedQuery && normalizedIssue !== matchedQuery);
-
-    const visibleSuggestions = suggestions.filter(
-        (s) => !dismissedArticleIds.includes(String(s.id))
+    const dismissed =
+        normalizedIssue.length >= KB_MIN_QUERY_CHARS && dismissedQuery === normalizedIssue;
+    const deflectError =
+        deflectErrorState.query === normalizedIssue ? deflectErrorState.message : '';
+    const dismissedArticleIds = useMemo(
+        () => (dismissedArticlesState.query === normalizedIssue ? dismissedArticlesState.ids : []),
+        [dismissedArticlesState, normalizedIssue]
     );
 
-    // Re-open panel when user meaningfully types a new query after dismissing
-    useEffect(() => {
-        setDeflectError('');
-        if ((issueText || '').trim().length >= KB_MIN_QUERY_CHARS) {
-            setDismissed(false);
-        } else {
-            setExpandedId(null);
-            setDismissedArticleIds([]);
-        }
-    }, [issueText]);
+    const visibleSuggestions = useMemo(
+        () => suggestions.filter((s) => !dismissedArticleIds.includes(String(s.id))),
+        [suggestions, dismissedArticleIds]
+    );
 
-    const recordArticleView = (article, queryForView) => {
-        if (!article?.id || viewedIdsRef.current.has(String(article.id))) {
+    const expandedId =
+        expandedState.suggestionsRef === suggestions
+            ? expandedState.id
+            : (suggestions[0]?.id ?? null);
+
+    const isQueryStale = Boolean(matchedQuery && normalizedIssue !== matchedQuery);
+    const shouldShow = !dismissed && (isLoading || visibleSuggestions.length > 0);
+
+    // Record view only when the panel and expanded article are actually visible
+    useEffect(() => {
+        if (!shouldShow || isLoading || !expandedId) {
             return;
         }
-        viewedIdsRef.current.add(String(article.id));
+        const activeArticle = visibleSuggestions.find((s) => s.id === expandedId);
+        if (!activeArticle || viewedIdsRef.current.has(String(activeArticle.id))) {
+            return;
+        }
+        viewedIdsRef.current.add(String(activeArticle.id));
         api.logSelfServiceResolution({
-            articleId: article.id,
-            queryText: queryForView,
+            articleId: activeArticle.id,
+            queryText: matchedQuery || normalizedIssue,
             feedback: 'viewed',
         });
-    };
-
-    // Auto-expand the top result only when a new suggestions list arrives
-    useEffect(() => {
-        if (suggestions.length > 0) {
-            const firstArticle = suggestions[0];
-            setExpandedId(firstArticle.id);
-            recordArticleView(firstArticle, matchedQuery || normalizedIssue);
-        } else {
-            setExpandedId(null);
-        }
-    }, [suggestions]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [shouldShow, isLoading, expandedId, visibleSuggestions, matchedQuery, normalizedIssue]);
 
     const handleToggleCard = (article) => {
         const nextId = expandedId === article.id ? null : article.id;
-        setExpandedId(nextId);
-
-        if (nextId) {
-            recordArticleView(article, matchedQuery || normalizedIssue);
-        }
+        setExpandedState({ suggestionsRef: suggestions, id: nextId });
     };
 
     const handleThisSolvedIt = async (article) => {
@@ -100,7 +96,7 @@ const KBSuggestionPanel = ({
         }
         const queryAtClick = issueText;
         const feedbackQuery = matchedQuery || normalizedIssue;
-        setDeflectError('');
+        setDeflectErrorState({ query: normalizedIssue, message: '' });
         setDeflectingId(article.id);
         onDeflectingChange?.(true);
         try {
@@ -110,13 +106,17 @@ const KBSuggestionPanel = ({
                 feedback: 'deflected',
             });
             if (!result?.success || result?.feedback_recorded === false) {
-                setDeflectError('Could not record self-service resolution. Please try again or submit your ticket.');
+                setDeflectErrorState({
+                    query: normalizedIssue,
+                    message:
+                        'Could not record self-service resolution. Please try again or submit your ticket.',
+                });
                 return;
             }
             const didReset = onDeflect?.(article, queryAtClick);
             if (didReset !== false) {
                 clearSuggestions();
-                setExpandedId(null);
+                setExpandedState({ suggestionsRef: suggestions, id: null });
             }
         } finally {
             setDeflectingId(null);
@@ -128,7 +128,13 @@ const KBSuggestionPanel = ({
         if (isQueryStale) {
             return;
         }
-        setDismissedArticleIds((prev) => [...prev, String(article.id)]);
+        setDismissedArticlesState((prev) => ({
+            query: normalizedIssue,
+            ids:
+                prev.query === normalizedIssue
+                    ? [...prev.ids, String(article.id)]
+                    : [String(article.id)],
+        }));
         await api.logSelfServiceResolution({
             articleId: article.id,
             queryText: matchedQuery || normalizedIssue,
@@ -137,7 +143,7 @@ const KBSuggestionPanel = ({
     };
 
     const handleDismissPanel = () => {
-        setDismissed(true);
+        setDismissedQuery(normalizedIssue);
         onDismiss?.();
         inputRef?.current?.focus();
     };
@@ -154,14 +160,12 @@ const KBSuggestionPanel = ({
         } else if (e.key === 'Escape') {
             e.preventDefault();
             if (expandedId === article.id) {
-                setExpandedId(null);
+                setExpandedState({ suggestionsRef: suggestions, id: null });
             } else {
                 handleDismissPanel();
             }
         }
     };
-
-    const shouldShow = !dismissed && (isLoading || visibleSuggestions.length > 0);
 
     return (
         <AnimatePresence mode="wait">
