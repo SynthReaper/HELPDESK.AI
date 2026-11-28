@@ -100,6 +100,17 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+    IF current_setting('role', true) IS DISTINCT FROM 'service_role'
+       AND NOT EXISTS (
+           SELECT 1
+           FROM public.profiles p
+           WHERE p.id = (SELECT auth.uid())
+             AND p.company_id = company_id_param
+       ) THEN
+        RAISE EXCEPTION 'Access denied for requested company analytics'
+            USING ERRCODE = '42501';
+    END IF;
+
     RETURN QUERY
     SELECT
         ki.article_id,

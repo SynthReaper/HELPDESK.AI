@@ -173,8 +173,15 @@ class KnowledgeBaseService:
         )
         if company_id:
             qb = qb.or_(f"company_id.eq.{company_id},company_id.is.null")
+        else:
+            qb = qb.is_("company_id", "null")
 
-        articles_result = qb.limit(100).execute()
+        query_tokens = sorted(_TOKEN_RE.findall(query.lower()), key=len, reverse=True)
+        if query_tokens:
+            top_token = query_tokens[0]
+            qb = qb.or_(f"title.ilike.%{top_token}%,content.ilike.%{top_token}%")
+
+        articles_result = qb.order("views", desc=True).limit(250).execute()
         articles = articles_result.data or []
         scored: List[Dict[str, Any]] = []
 

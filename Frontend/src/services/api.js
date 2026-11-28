@@ -139,7 +139,7 @@ export const api = {
   },
 
   getKbSuggestions: async (query, limit = 3, { signal } = {}) => {
-    const trimmed = (query || '').trim();
+    const trimmed = (query || '').trim().slice(0, 500);
     if (trimmed.length < 3) {
       return { suggestions: [] };
     }

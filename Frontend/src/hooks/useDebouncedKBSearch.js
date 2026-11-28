@@ -36,7 +36,7 @@ export function useDebouncedKBSearch(
     }, []);
 
     useEffect(() => {
-        const trimmed = (query || '').trim();
+        const trimmed = (query || '').trim().slice(0, 500);
 
         if (trimmed.length < minChars) {
             clearSuggestions();
@@ -70,7 +70,11 @@ export function useDebouncedKBSearch(
 
                 if (currentRequestId === requestIdRef.current) {
                     const nextSuggestions = result.suggestions || [];
-                    cacheRef.current.set(cacheKey, nextSuggestions);
+                    if (!result.error) {
+                        cacheRef.current.set(cacheKey, nextSuggestions);
+                    } else {
+                        setError('Unable to load knowledge base suggestions.');
+                    }
                     setSuggestions(nextSuggestions);
                 }
             } catch (err) {

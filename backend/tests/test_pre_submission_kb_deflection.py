@@ -165,3 +165,23 @@ async def test_feedback_rejects_invalid_feedback_type():
             },
         )
     assert response.status_code == 422
+
+
+def test_supabase_articles_filters_to_null_company_when_unassigned():
+    from backend.services.knowledge_base_service import KnowledgeBaseService
+
+    mock_sb = MagicMock()
+    mock_qb = MagicMock()
+    mock_sb.table.return_value = mock_qb
+    mock_qb.select.return_value = mock_qb
+    mock_qb.eq.return_value = mock_qb
+    mock_qb.is_.return_value = mock_qb
+    mock_qb.or_.return_value = mock_qb
+    mock_qb.order.return_value = mock_qb
+    mock_qb.limit.return_value = mock_qb
+    mock_qb.execute.return_value = MagicMock(data=[])
+
+    svc = KnowledgeBaseService(supabase_client=mock_sb)
+    svc._query_supabase_articles("forgot password", limit=3, company_id=None)
+
+    mock_qb.is_.assert_called_once_with("company_id", "null")

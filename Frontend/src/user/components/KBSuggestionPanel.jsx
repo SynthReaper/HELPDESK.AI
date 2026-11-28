@@ -21,11 +21,19 @@ import { useDebouncedKBSearch, KB_DEBOUNCE_MS, KB_MIN_QUERY_CHARS } from '../../
  * accessible collapsible step-by-step guides, and supports one-click
  * ticket cancellation ("This solved my issue") without creating a ticket.
  */
-const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
+const KBSuggestionPanel = ({
+    issueText,
+    onDeflect,
+    onDismiss,
+    inputRef,
+    isSubmitting = false,
+    onDeflectingChange,
+}) => {
     const baseId = useId();
     const [expandedId, setExpandedId] = useState(null);
     const [dismissed, setDismissed] = useState(false);
     const [deflectingId, setDeflectingId] = useState(null);
+    const [deflectError, setDeflectError] = useState('');
     const [dismissedArticleIds, setDismissedArticleIds] = useState([]);
     const viewedIdsRef = useRef(new Set());
     const headerRefs = useRef([]);
@@ -42,6 +50,7 @@ const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
 
     // Re-open panel when user meaningfully types a new query after dismissing
     useEffect(() => {
+        setDeflectError('');
         if ((issueText || '').trim().length >= KB_MIN_QUERY_CHARS) {
             setDismissed(false);
         } else {
@@ -50,12 +59,14 @@ const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
         }
     }, [issueText]);
 
-    // Auto-expand the top result when fresh suggestions arrive
+    // Auto-expand the top result only when a new suggestions list arrives
     useEffect(() => {
-        if (visibleSuggestions.length > 0 && !visibleSuggestions.some((s) => s.id === expandedId)) {
-            setExpandedId(visibleSuggestions[0].id);
+        if (suggestions.length > 0) {
+            setExpandedId(suggestions[0].id);
+        } else {
+            setExpandedId(null);
         }
-    }, [visibleSuggestions, expandedId]);
+    }, [suggestions]);
 
     const handleToggleCard = (article) => {
         const nextId = expandedId === article.id ? null : article.id;
@@ -72,18 +83,29 @@ const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
     };
 
     const handleThisSolvedIt = async (article) => {
+        if (isSubmitting || deflectingId !== null) {
+            return;
+        }
+        const queryAtClick = issueText;
+        setDeflectError('');
         setDeflectingId(article.id);
+        onDeflectingChange?.(true);
         try {
-            await api.logSelfServiceResolution({
+            const result = await api.logSelfServiceResolution({
                 articleId: article.id,
-                queryText: issueText,
+                queryText: queryAtClick,
                 feedback: 'deflected',
             });
+            if (!result?.success || result?.feedback_recorded === false) {
+                setDeflectError('Could not record self-service resolution. Please try again or submit your ticket.');
+                return;
+            }
             clearSuggestions();
             setExpandedId(null);
-            onDeflect?.(article);
+            onDeflect?.(article, queryAtClick);
         } finally {
             setDeflectingId(null);
+            onDeflectingChange?.(false);
         }
     };
 
@@ -275,9 +297,9 @@ const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
                                                                 <Button
                                                                     type="button"
                                                                     size="sm"
-                                                                    disabled={deflectingId === article.id}
+                                                                    disabled={isSubmitting || deflectingId !== null}
                                                                     onClick={() => handleThisSolvedIt(article)}
-                                                                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl px-3 py-2 flex items-center gap-1.5 border-none shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl px-3 py-2 flex items-center gap-1.5 border-none shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
                                                                 >
                                                                     {deflectingId === article.id ? (
                                                                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -304,6 +326,12 @@ const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
                                     );
                                 })}
                             </div>
+                        )}
+
+                        {deflectError && (
+                            <p role="alert" className="text-xs text-red-600 mt-3 font-medium">
+                                {deflectError}
+                            </p>
                         )}
 
                         <p className="text-[11px] text-gray-400 mt-4">

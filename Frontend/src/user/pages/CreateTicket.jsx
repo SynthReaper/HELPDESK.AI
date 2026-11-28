@@ -35,8 +35,13 @@ const CreateTicket = () => {
     const [isOcrLoading, setIsOcrLoading] = useState(false);
     const [isListening, setIsListening] = useState(false);
     const [deflectedArticle, setDeflectedArticle] = useState(null);
+    const [isDeflecting, setIsDeflecting] = useState(false);
     const fileInputRef = useRef(null);
     const textareaRef = useRef(null);
+    const issueRef = useRef('');
+    issueRef.current = issue;
+    const voiceSessionRef = useRef(0);
+    const submitIdRef = useRef(0);
     const navigate = useNavigate();
     const MAX_CHARS = 1000;
     const supportsSpeech = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
@@ -113,8 +118,13 @@ const CreateTicket = () => {
 
     const startListening = async () => {
         setError('');
+        const sessionId = ++voiceSessionRef.current;
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (voiceSessionRef.current !== sessionId) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
             streamRef.current = stream;
 
             // 1. Setup Audio Visualizer
@@ -157,9 +167,10 @@ const CreateTicket = () => {
                 }
             };
             recorder.onstop = async () => {
+                if (voiceSessionRef.current !== sessionId) return;
                 const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
                 if (audioBlob.size > 1000) {
-                    await processSTTFallback(audioBlob);
+                    await processSTTFallback(audioBlob, sessionId);
                 }
             };
             mediaRecorderRef.current = recorder;
@@ -175,6 +186,7 @@ const CreateTicket = () => {
                     recognition.lang = selectedLanguage === 'te' ? 'te-IN' : (selectedLanguage === 'hi' ? 'hi-IN' : 'en-US');
 
                     recognition.onresult = (event) => {
+                        if (voiceSessionRef.current !== sessionId) return;
                         let finalStr = '';
                         for (let i = event.resultIndex; i < event.results.length; ++i) {
                             if (event.results[i].isFinal) {
@@ -207,7 +219,7 @@ const CreateTicket = () => {
         }
     };
 
-    const processSTTFallback = async (audioBlob) => {
+    const processSTTFallback = async (audioBlob, sessionId) => {
         setIsTranscribing(true);
         try {
             // Priority 1: Groq Whisper Cloud (free / ultra fast)
@@ -215,6 +227,7 @@ const CreateTicket = () => {
             if (groqKey) {
                 const { transcribeWithGroq } = await import('../../services/sttService');
                 const transcript = await transcribeWithGroq(audioBlob, groqKey);
+                if (voiceSessionRef.current !== sessionId) return;
                 if (transcript && transcript.trim()) {
                     setIssue(prev => {
                         if (!prev.includes(transcript.trim())) {
@@ -231,6 +244,7 @@ const CreateTicket = () => {
             if (hfToken) {
                 const { transcribeWithHuggingFace } = await import('../../services/sttService');
                 const transcript = await transcribeWithHuggingFace(audioBlob, hfToken);
+                if (voiceSessionRef.current !== sessionId) return;
                 if (transcript && transcript.trim()) {
                     setIssue(prev => {
                         if (!prev.includes(transcript.trim())) {
@@ -247,13 +261,23 @@ const CreateTicket = () => {
         }
     };
 
-    const stopListening = () => {
+    const stopListening = ({ discardPending = false } = {}) => {
+        if (discardPending) {
+            voiceSessionRef.current += 1;
+        }
         setIsListening(false);
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            if (discardPending) {
+                mediaRecorderRef.current.onstop = null;
+                mediaRecorderRef.current.ondataavailable = null;
+            }
             mediaRecorderRef.current.stop();
             mediaRecorderRef.current = null;
         }
         if (recognitionRef.current) {
+            if (discardPending) {
+                recognitionRef.current.onresult = null;
+            }
             try { recognitionRef.current.stop(); } catch (e) {}
             recognitionRef.current = null;
         }
@@ -292,7 +316,15 @@ const CreateTicket = () => {
         if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
-    const handleDeflect = (article) => {
+    const handleDeflect = (article, queryAtClick) => {
+        submitIdRef.current += 1;
+        setIsLoading(false);
+        setIsTranslating(false);
+        stopListening({ discardPending: true });
+        if (typeof queryAtClick === 'string' && issueRef.current !== queryAtClick) {
+            setDeflectedArticle(article);
+            return;
+        }
         setIssue('');
         setError('');
         removeFile();
@@ -319,6 +351,9 @@ const CreateTicket = () => {
 
     const handleAnalyze = async (e) => {
         e.preventDefault();
+        if (isDeflecting) {
+            return;
+        }
         if (!issue.trim()) {
             setError('Please describe your issue first.');
             return;
@@ -329,6 +364,7 @@ const CreateTicket = () => {
             return;
         }
 
+        const currentSubmitId = ++submitIdRef.current;
         setIsLoading(true);
         setError('');
 
@@ -342,6 +378,10 @@ const CreateTicket = () => {
                 setIsTranslating(false);
             }
 
+            if (submitIdRef.current !== currentSubmitId) {
+                return;
+            }
+
             let imageBase64 = "";
             let extractedOCRText = extractedOCR;
             if (file) {
@@ -352,6 +392,10 @@ const CreateTicket = () => {
                     };
                     reader.readAsDataURL(file);
                 });
+            }
+
+            if (submitIdRef.current !== currentSubmitId) {
+                return;
             }
 
             // Navigate to AI Processing workflow where the API will be called
@@ -656,7 +700,7 @@ const CreateTicket = () => {
                                     {/* Primary Submit Button */}
                                     <Button
                                         type="submit"
-                                        disabled={isLoading || isOcrLoading || isTranslating || !issue.trim()}
+                                        disabled={isLoading || isOcrLoading || isTranslating || isDeflecting || !issue.trim()}
                                         className="w-full h-14 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-lg rounded-2xl flex items-center justify-center gap-2 transition-all border-none shadow-emerald-200/50 shadow-lg hover:shadow-xl active:scale-[0.98] disabled:opacity-50"
                                     >
                                         {(isLoading || isTranslating) ? (
@@ -686,6 +730,8 @@ const CreateTicket = () => {
                             issueText={issue}
                             onDeflect={handleDeflect}
                             inputRef={textareaRef}
+                            isSubmitting={isLoading || isTranslating}
+                            onDeflectingChange={setIsDeflecting}
                         />
                     </div>
 
