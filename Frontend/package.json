@@ -11,6 +11,7 @@
     "deploy:cf": "npm run build && wrangler pages deploy dist --project-name=ai-helpdesk-frontend",
     "prepare": "husky || exit 0",
     "format": "prettier --write .",
+    "test": "vitest run",
     "test:my-tickets": "vitest run src/utils/sortUserTickets.test.js src/user/pages/MyTickets.test.jsx"
   },
   "dependencies": {

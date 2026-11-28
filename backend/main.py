@@ -413,6 +413,12 @@ try:
 except Exception as _email_router_err:
     print(f"[WARNING] Could not register email_change router: {_email_router_err}")
 
+try:
+    from backend.routers.knowledge_base import router as knowledge_base_router
+    app.include_router(knowledge_base_router)
+except Exception as _kb_router_err:
+    print(f"[WARNING] Could not register knowledge_base router: {_kb_router_err}")
+
 
 # ---------------------------------------------------------------------------
 # Root & Health check

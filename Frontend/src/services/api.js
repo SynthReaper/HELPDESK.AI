@@ -1,9 +1,20 @@
 import axios from 'axios';
 import { MOCK_TICKETS } from './mockData';
 import { API_CONFIG } from '../config';
+import { supabase } from '../lib/supabaseClient';
 
 const USE_MOCK = true;
 const API_BASE_URL = API_CONFIG.BACKEND_URL;
+
+const getAuthHeaders = async () => {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+};
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -124,6 +135,57 @@ export const api = {
     } catch (error) {
       // Non-fatal: log but don't break the UI flow
       console.warn("[Correction Log] Failed to save correction:", error);
+    }
+  },
+
+  getKbSuggestions: async (query, limit = 3, { signal } = {}) => {
+    const trimmed = (query || '').trim();
+    if (trimmed.length < 3) {
+      return { suggestions: [] };
+    }
+
+    try {
+      const headers = await getAuthHeaders();
+      const response = await axios.get(`${API_BASE_URL}/api/knowledge-base/articles/suggest`, {
+        params: { q: trimmed, limit },
+        headers,
+        signal,
+      });
+
+      const articles = response.data?.articles || response.data?.suggestions || [];
+      return {
+        suggestions: articles,
+        latencyMs: response.data?.latency_ms ?? null,
+      };
+    } catch (error) {
+      if (error?.name === 'AbortError' || error?.name === 'CanceledError' || axios.isCancel?.(error)) {
+        throw error;
+      }
+      return { suggestions: [], error: true };
+    }
+  },
+
+  logSelfServiceResolution: async ({
+    articleId,
+    queryText = '',
+    feedback = 'deflected',
+    ticketId = null,
+  }) => {
+    try {
+      const headers = await getAuthHeaders();
+      const response = await axios.post(
+        `${API_BASE_URL}/api/knowledge-base/articles/feedback`,
+        {
+          ticket_id: ticketId,
+          article_id: String(articleId),
+          feedback,
+          query_text: queryText ? queryText.slice(0, 500) : null,
+        },
+        { headers }
+      );
+      return { success: true, ...response.data };
+    } catch {
+      return { success: false };
     }
   }
 };

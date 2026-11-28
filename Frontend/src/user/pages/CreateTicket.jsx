@@ -23,6 +23,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../..
 import { Textarea } from "../../components/ui/textarea";
 import Tesseract from 'tesseract.js';
 import { translateText, SUPPORTED_LANGUAGES } from '../../services/translationService';
+import KBSuggestionPanel from '../components/KBSuggestionPanel';
 
 const CreateTicket = () => {
     const [issue, setIssue] = useState('');
@@ -33,7 +34,9 @@ const CreateTicket = () => {
     const [extractedOCR, setExtractedOCR] = useState('');
     const [isOcrLoading, setIsOcrLoading] = useState(false);
     const [isListening, setIsListening] = useState(false);
+    const [deflectedArticle, setDeflectedArticle] = useState(null);
     const fileInputRef = useRef(null);
+    const textareaRef = useRef(null);
     const navigate = useNavigate();
     const MAX_CHARS = 1000;
     const supportsSpeech = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
@@ -289,6 +292,13 @@ const CreateTicket = () => {
         if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
+    const handleDeflect = (article) => {
+        setIssue('');
+        setError('');
+        removeFile();
+        setDeflectedArticle(article);
+    };
+
     const handleDragOver = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -366,13 +376,13 @@ const CreateTicket = () => {
     return (
         <div className="min-h-screen bg-[#f6f8f7] pb-20">
             <main className="pt-32 px-6">
-                <div className="w-full max-w-2xl mx-auto">
+                <div className="w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
                     {/* Left Column: User Input */}
                     <motion.div
                         initial={{ opacity: 0, x: -20 }}
                         animate={{ opacity: 1, x: 0 }}
-                        className="w-full"
+                        className="w-full lg:col-span-7"
                     >
                         <Card className="border-none shadow-sm hover:shadow-md transition-shadow duration-300 rounded-3xl bg-white overflow-hidden h-full flex flex-col">
                             <CardHeader className="p-8 pb-4">
@@ -389,6 +399,33 @@ const CreateTicket = () => {
                             </CardHeader>
 
                             <CardContent className="p-8 pt-2 flex-grow flex flex-col">
+                                {deflectedArticle && (
+                                    <div
+                                        role="status"
+                                        aria-live="polite"
+                                        className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start justify-between gap-3"
+                                    >
+                                        <div className="flex items-start gap-2.5">
+                                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                                            <div>
+                                                <p className="text-sm font-bold text-emerald-900">
+                                                    Issue Resolved — Ticket Cancelled
+                                                </p>
+                                                <p className="text-xs text-emerald-700 mt-0.5">
+                                                    Resolved using &ldquo;{deflectedArticle.title}&rdquo;. Your form was reset and no ticket was created.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDeflectedArticle(null)}
+                                            className="text-emerald-600 hover:text-emerald-800 p-1 rounded-full"
+                                            aria-label="Dismiss resolution confirmation"
+                                        >
+                                            <X size={16} />
+                                        </button>
+                                    </div>
+                                )}
                                 <form onSubmit={handleAnalyze} className="space-y-6 flex-grow flex flex-col">
                                     {/* Description Textarea */}
                                     <div className="space-y-2 flex-grow flex flex-col relative">
@@ -464,8 +501,12 @@ const CreateTicket = () => {
                                         </div>
                                         <div className="relative flex-grow flex flex-col">
                                             <Textarea
+                                                ref={textareaRef}
                                                 value={issue}
-                                                onChange={(e) => setIssue(e.target.value.substring(0, MAX_CHARS))}
+                                                onChange={(e) => {
+                                                    if (deflectedArticle) setDeflectedArticle(null);
+                                                    setIssue(e.target.value.substring(0, MAX_CHARS));
+                                                }}
                                                 placeholder="Describe your problem. Example: VPN not connecting error 789"
                                                 className="min-h-[160px] flex-grow rounded-2xl border-gray-100 bg-gray-50/50 focus:bg-white transition-all text-base p-4 resize-none"
                                                 disabled={isLoading}
@@ -638,6 +679,15 @@ const CreateTicket = () => {
                             </CardContent>
                         </Card>
                     </motion.div>
+
+                    {/* Right / Inline Column: Pre-Submission KB Deflection Panel */}
+                    <div className="w-full lg:col-span-5 lg:sticky lg:top-28">
+                        <KBSuggestionPanel
+                            issueText={issue}
+                            onDeflect={handleDeflect}
+                            inputRef={textareaRef}
+                        />
+                    </div>
 
                 </div>
             </main>

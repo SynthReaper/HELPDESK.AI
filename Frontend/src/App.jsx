@@ -185,6 +185,7 @@ function AppLayout() {
         }>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/create-ticket" element={<CreateTicket />} />
+          <Route path="/tickets/new" element={<CreateTicket />} />
           <Route path="/my-tickets" element={<MyTickets />} />
           <Route path="/ticket/:ticket_id" element={<TicketDetail />} />
           <Route path="/ai-processing" element={<AIProcessing />} />

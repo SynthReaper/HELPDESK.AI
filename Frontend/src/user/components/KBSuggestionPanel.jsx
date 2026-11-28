@@ -1,129 +1,317 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { BookOpen, CheckCircle2, Sparkles, X } from 'lucide-react';
+import {
+    BookOpen,
+    CheckCircle2,
+    ChevronDown,
+    Loader2,
+    Sparkles,
+    ThumbsDown,
+    X,
+} from 'lucide-react';
 import { Card } from '../../components/ui/card';
+import { Button } from '../../components/ui/button';
 import { api } from '../../services/api';
-
-const DEBOUNCE_MS = 500;
-const MIN_CHARS = 12;
+import { useDebouncedKBSearch, KB_DEBOUNCE_MS, KB_MIN_QUERY_CHARS } from '../../hooks/useDebouncedKBSearch';
 
 /**
- * Live "you might not need to file a ticket" panel.
- * Debounces the issue text and queries /kb/suggest as the user types.
- * See GitHub issue #3203.
+ * Interactive pre-submission self-service deflection widget.
+ *
+ * Debounces user input by 300ms, fetches top 3 KB solutions, renders
+ * accessible collapsible step-by-step guides, and supports one-click
+ * ticket cancellation ("This solved my issue") without creating a ticket.
  */
-const KBSuggestionPanel = ({ issueText, company = null, onDismiss }) => {
-    const [suggestions, setSuggestions] = useState([]);
-    const [isLoading, setIsLoading] = useState(false);
+const KBSuggestionPanel = ({ issueText, onDeflect, onDismiss, inputRef }) => {
+    const baseId = useId();
+    const [expandedId, setExpandedId] = useState(null);
     const [dismissed, setDismissed] = useState(false);
-    const [resolvedArticleId, setResolvedArticleId] = useState(null);
-    const debounceRef = useRef(null);
-    const requestIdRef = useRef(0);
+    const [deflectingId, setDeflectingId] = useState(null);
+    const [dismissedArticleIds, setDismissedArticleIds] = useState([]);
+    const viewedIdsRef = useRef(new Set());
+    const headerRefs = useRef([]);
 
+    const { suggestions, isLoading, clearSuggestions } = useDebouncedKBSearch(issueText, {
+        debounceMs: KB_DEBOUNCE_MS,
+        minChars: KB_MIN_QUERY_CHARS,
+        limit: 3,
+    });
+
+    const visibleSuggestions = suggestions.filter(
+        (s) => !dismissedArticleIds.includes(String(s.id))
+    );
+
+    // Re-open panel when user meaningfully types a new query after dismissing
     useEffect(() => {
-        // Reset the "solved it" state whenever the user meaningfully edits the text again
-        setResolvedArticleId(null);
-
-        if (!issueText || issueText.trim().length < MIN_CHARS) {
-            setSuggestions([]);
-            return;
+        if ((issueText || '').trim().length >= KB_MIN_QUERY_CHARS) {
+            setDismissed(false);
+        } else {
+            setExpandedId(null);
+            setDismissedArticleIds([]);
         }
-
-        if (debounceRef.current) clearTimeout(debounceRef.current);
-
-        debounceRef.current = setTimeout(async () => {
-            const thisRequestId = ++requestIdRef.current;
-            setIsLoading(true);
-            try {
-                const result = await api.getKbSuggestions(issueText, 3);
-                // Ignore stale responses if the user kept typing
-                if (thisRequestId === requestIdRef.current) {
-                    setSuggestions(result.suggestions || []);
-                }
-            } finally {
-                if (thisRequestId === requestIdRef.current) {
-                    setIsLoading(false);
-                }
-            }
-        }, DEBOUNCE_MS);
-
-        return () => clearTimeout(debounceRef.current);
     }, [issueText]);
 
+    // Auto-expand the top result when fresh suggestions arrive
+    useEffect(() => {
+        if (visibleSuggestions.length > 0 && !visibleSuggestions.some((s) => s.id === expandedId)) {
+            setExpandedId(visibleSuggestions[0].id);
+        }
+    }, [visibleSuggestions, expandedId]);
+
+    const handleToggleCard = (article) => {
+        const nextId = expandedId === article.id ? null : article.id;
+        setExpandedId(nextId);
+
+        if (nextId && !viewedIdsRef.current.has(String(article.id))) {
+            viewedIdsRef.current.add(String(article.id));
+            api.logSelfServiceResolution({
+                articleId: article.id,
+                queryText: issueText,
+                feedback: 'viewed',
+            });
+        }
+    };
+
     const handleThisSolvedIt = async (article) => {
-        setResolvedArticleId(article.id);
+        setDeflectingId(article.id);
+        try {
+            await api.logSelfServiceResolution({
+                articleId: article.id,
+                queryText: issueText,
+                feedback: 'deflected',
+            });
+            clearSuggestions();
+            setExpandedId(null);
+            onDeflect?.(article);
+        } finally {
+            setDeflectingId(null);
+        }
+    };
+
+    const handleNotHelpful = async (article) => {
+        setDismissedArticleIds((prev) => [...prev, String(article.id)]);
         await api.logSelfServiceResolution({
             articleId: article.id,
-            articleTitle: article.title,
             queryText: issueText,
-            company,
+            feedback: 'not_helpful',
         });
     };
 
-    if (dismissed || suggestions.length === 0) return null;
+    const handleDismissPanel = () => {
+        setDismissed(true);
+        onDismiss?.();
+        inputRef?.current?.focus();
+    };
+
+    const handleHeaderKeyDown = (e, index, article) => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            const nextIndex = (index + 1) % visibleSuggestions.length;
+            headerRefs.current[nextIndex]?.focus();
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            const prevIndex = (index - 1 + visibleSuggestions.length) % visibleSuggestions.length;
+            headerRefs.current[prevIndex]?.focus();
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            if (expandedId === article.id) {
+                setExpandedId(null);
+            } else {
+                handleDismissPanel();
+            }
+        }
+    };
+
+    const shouldShow = !dismissed && (isLoading || visibleSuggestions.length > 0);
 
     return (
-        <AnimatePresence>
-            <motion.div
-                initial={{ opacity: 0, y: -8, height: 0 }}
-                animate={{ opacity: 1, y: 0, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.25 }}
-                className="mb-4"
-            >
-                <Card className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl relative">
-                    <button
-                        type="button"
-                        onClick={() => { setDismissed(true); onDismiss?.(); }}
-                        className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 transition-colors"
-                        aria-label="Dismiss suggestions"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
-
-                    <div className="flex items-center gap-2 mb-3">
-                        <Sparkles className="w-4 h-4 text-emerald-600" />
-                        <h4 className="text-sm font-bold text-emerald-800">
-                            {isLoading ? 'Checking the knowledge base…' : 'This might already have a fix'}
-                        </h4>
+        <AnimatePresence mode="wait">
+            {shouldShow && (
+                <motion.section
+                    key="kb-suggestion-panel"
+                    role="region"
+                    aria-label="Suggested self-service solutions"
+                    aria-busy={isLoading}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.2 }}
+                    className="w-full"
+                >
+                    <div className="sr-only" aria-live="polite">
+                        {isLoading
+                            ? 'Searching knowledge base for solutions.'
+                            : `${visibleSuggestions.length} suggested solution${visibleSuggestions.length === 1 ? '' : 's'} found.`}
                     </div>
 
-                    <div className="space-y-2">
-                        {suggestions.map((s) => (
-                            <div
-                                key={s.id}
-                                className="bg-white rounded-lg border border-gray-200 p-3 flex items-start justify-between gap-3"
-                            >
-                                <div className="flex items-start gap-2 min-w-0">
-                                    <BookOpen className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-semibold text-gray-900 truncate">{s.title}</p>
-                                        <p className="text-xs text-slate-500 line-clamp-2">{s.snippet}</p>
-                                    </div>
+                    <Card className="p-5 bg-white border border-emerald-200/80 shadow-sm rounded-3xl relative">
+                        <div className="flex items-start justify-between gap-3 mb-4">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-1.5 bg-emerald-100 text-emerald-600 rounded-xl shrink-0">
+                                    {isLoading ? (
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                    ) : (
+                                        <Sparkles className="w-4 h-4" />
+                                    )}
                                 </div>
-
-                                {resolvedArticleId === s.id ? (
-                                    <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600 shrink-0">
-                                        <CheckCircle2 className="w-4 h-4" /> Marked as solved
-                                    </span>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleThisSolvedIt(s)}
-                                        className="text-xs font-semibold text-emerald-700 border border-emerald-300 rounded-md px-2.5 py-1.5 hover:bg-emerald-100 transition-colors shrink-0"
-                                    >
-                                        This solved it
-                                    </button>
-                                )}
+                                <div>
+                                    <h3 className="text-sm font-bold text-gray-900">
+                                        {isLoading ? 'Checking knowledge base…' : 'Possible Instant Fixes'}
+                                    </h3>
+                                    <p className="text-xs text-gray-500">
+                                        Try these steps before submitting a ticket
+                                    </p>
+                                </div>
                             </div>
-                        ))}
-                    </div>
 
-                    <p className="text-[11px] text-slate-400 mt-3">
-                        Didn't find your answer? Keep typing below and submit as usual — this doesn't stop you from filing a ticket.
-                    </p>
-                </Card>
-            </motion.div>
+                            <button
+                                type="button"
+                                onClick={handleDismissPanel}
+                                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                aria-label="Dismiss suggested solutions"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {isLoading && visibleSuggestions.length === 0 ? (
+                            <div className="space-y-2.5" aria-hidden="true">
+                                {[0, 1, 2].map((idx) => (
+                                    <div
+                                        key={idx}
+                                        className="h-16 rounded-2xl bg-gray-100 animate-pulse border border-gray-100"
+                                    />
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {visibleSuggestions.map((article, index) => {
+                                    const isOpen = expandedId === article.id;
+                                    const headerId = `${baseId}-header-${index}`;
+                                    const panelId = `${baseId}-panel-${index}`;
+                                    const steps =
+                                        Array.isArray(article.steps) && article.steps.length > 0
+                                            ? article.steps
+                                            : article.snippet
+                                              ? [article.snippet]
+                                              : [];
+                                    const matchPercent =
+                                        typeof article.relevance_score === 'number'
+                                            ? Math.min(99, Math.max(50, Math.round(article.relevance_score * 100)))
+                                            : null;
+
+                                    return (
+                                        <div
+                                            key={article.id}
+                                            className={`rounded-2xl border transition-colors ${
+                                                isOpen
+                                                    ? 'border-emerald-300 bg-emerald-50/40'
+                                                    : 'border-gray-200 bg-gray-50/50 hover:border-emerald-200'
+                                            }`}
+                                        >
+                                            <button
+                                                ref={(el) => {
+                                                    headerRefs.current[index] = el;
+                                                }}
+                                                id={headerId}
+                                                type="button"
+                                                aria-expanded={isOpen}
+                                                aria-controls={panelId}
+                                                onClick={() => handleToggleCard(article)}
+                                                onKeyDown={(e) => handleHeaderKeyDown(e, index, article)}
+                                                className="w-full text-left p-3.5 flex items-start justify-between gap-3 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                            >
+                                                <div className="flex items-start gap-2.5 min-w-0">
+                                                    <BookOpen className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <p className="text-sm font-bold text-gray-900 leading-snug">
+                                                            {article.title}
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                                            {article.category && (
+                                                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-gray-200 text-gray-600">
+                                                                    {article.category}
+                                                                </span>
+                                                            )}
+                                                            {matchPercent !== null && (
+                                                                <span className="text-[11px] font-semibold text-emerald-700">
+                                                                    {matchPercent}% match
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <ChevronDown
+                                                    className={`w-4 h-4 text-gray-500 shrink-0 mt-1 transition-transform duration-200 ${
+                                                        isOpen ? 'rotate-180 text-emerald-600' : ''
+                                                    }`}
+                                                />
+                                            </button>
+
+                                            <AnimatePresence initial={false}>
+                                                {isOpen && (
+                                                    <motion.div
+                                                        id={panelId}
+                                                        role="region"
+                                                        aria-labelledby={headerId}
+                                                        initial={{ opacity: 0, height: 0 }}
+                                                        animate={{ opacity: 1, height: 'auto' }}
+                                                        exit={{ opacity: 0, height: 0 }}
+                                                        transition={{ duration: 0.2 }}
+                                                        className="overflow-hidden"
+                                                    >
+                                                        <div className="px-4 pb-4 pt-1 border-t border-emerald-100/80 space-y-3">
+                                                            {steps.length > 0 && (
+                                                                <ol className="space-y-2 text-xs text-gray-700 list-decimal list-inside">
+                                                                    {steps.map((step, stepIdx) => (
+                                                                        <li key={stepIdx} className="leading-relaxed">
+                                                                            <span>{step}</span>
+                                                                        </li>
+                                                                    ))}
+                                                                </ol>
+                                                            )}
+
+                                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    disabled={deflectingId === article.id}
+                                                                    onClick={() => handleThisSolvedIt(article)}
+                                                                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl px-3 py-2 flex items-center gap-1.5 border-none shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                                >
+                                                                    {deflectingId === article.id ? (
+                                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                                    ) : (
+                                                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                                                    )}
+                                                                    This solved my issue — Cancel Ticket
+                                                                </Button>
+
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleNotHelpful(article)}
+                                                                    className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700 px-2 py-1.5 rounded-lg hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                                                >
+                                                                    <ThumbsDown className="w-3.5 h-3.5" />
+                                                                    Not helpful
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </motion.div>
+                                                )}
+                                            </AnimatePresence>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        <p className="text-[11px] text-gray-400 mt-4">
+                            Still stuck? Continue filling out the form to submit your ticket as usual.
+                        </p>
+                    </Card>
+                </motion.section>
+            )}
         </AnimatePresence>
     );
 };
