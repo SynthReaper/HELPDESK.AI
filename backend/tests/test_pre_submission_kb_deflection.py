@@ -268,3 +268,11 @@ async def test_feedback_rejects_unknown_non_uuid_article_id():
     assert response.status_code == 200
     assert response.json()["feedback_recorded"] is False
     mock_table.insert.assert_not_called()
+
+
+def test_kb_matcher_accepts_eight_char_queries_and_suppresses_shorter():
+    from backend.services.kb_matcher import kb_matcher_service
+
+    assert kb_matcher_service.get_suggestions("pass", top_k=3) == []
+    matches = kb_matcher_service.get_suggestions("password", top_k=3)
+    assert len(matches) >= 1

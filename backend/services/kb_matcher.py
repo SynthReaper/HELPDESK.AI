@@ -15,7 +15,7 @@ import json
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-MIN_QUERY_LENGTH = 12          # don't bother matching on "hi" / "help"
+MIN_QUERY_LENGTH = 8           # align with frontend 8-char search threshold ("password")
 DEFAULT_THRESHOLD = 0.12       # TF-IDF cosine scores are lower-magnitude than embedding scores
 DEFAULT_TOP_K = 3
 

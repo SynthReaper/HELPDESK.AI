@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Upload,
@@ -45,11 +45,11 @@ const CreateTicket = () => {
     const submitIdRef = useRef(0);
     const ocrJobIdRef = useRef(0);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         issueRef.current = issue;
     }, [issue]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         draftRevisionRef.current += 1;
     }, [issue, file]);
     const navigate = useNavigate();
@@ -209,6 +209,7 @@ const CreateTicket = () => {
                             }
                         }
                         if (finalStr) {
+                            setDeflectedArticle(null);
                             setIssue(prev => {
                                 const newText = (prev ? prev + ' ' : '') + finalStr.trim();
                                 return newText.substring(0, MAX_CHARS);
@@ -245,6 +246,7 @@ const CreateTicket = () => {
                 const transcript = await transcribeWithGroq(audioBlob, groqKey);
                 if (voiceSessionRef.current !== sessionId) return;
                 if (transcript && transcript.trim()) {
+                    setDeflectedArticle(null);
                     setIssue(prev => {
                         if (!prev.includes(transcript.trim())) {
                             return (prev ? prev + ' ' : '') + transcript.trim();
@@ -262,6 +264,7 @@ const CreateTicket = () => {
                 const transcript = await transcribeWithHuggingFace(audioBlob, hfToken);
                 if (voiceSessionRef.current !== sessionId) return;
                 if (transcript && transcript.trim()) {
+                    setDeflectedArticle(null);
                     setIssue(prev => {
                         if (!prev.includes(transcript.trim())) {
                             return (prev ? prev + ' ' : '') + transcript.trim();
